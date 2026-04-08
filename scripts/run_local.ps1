@@ -1,3 +1,7 @@
+param(
+    [switch]$SkipModelPreparation
+)
+
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -15,4 +19,8 @@ if (-not (Test-Path $envFile) -and (Test-Path $envExample)) {
 
 $env:PYTHONPATH = Join-Path $projectRoot "src"
 
-& $venvPython -m human_detection
+if (-not $SkipModelPreparation) {
+    & $venvPython -m human_detection prepare-model
+}
+
+& $venvPython -m human_detection run

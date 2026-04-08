@@ -2,9 +2,11 @@
 
 Proyecto base para detectar si hay o no una persona dentro de una sala usando una camara normal, OpenCV y un modelo YOLO preentrenado.
 
+La version funcional del v1 esta orientada a **Windows nativo**. Docker se mantiene en el repositorio como apoyo secundario, no como runtime validado para webcam local en Windows.
+
 ## Objetivo
 
-El sistema busca resolver una pregunta simple:
+El sistema busca responder una sola pregunta:
 
 > `hay persona` o `no hay persona`
 
@@ -20,7 +22,7 @@ La idea es mantener el alcance controlado:
 - Python 3.11
 - OpenCV para captura y visualizacion
 - YOLO via `ultralytics` para detectar la clase `person`
-- Docker para entorno reproducible
+- PowerShell para flujo operativo en Windows
 - `pytest` y `ruff` para pruebas y calidad
 
 ## Estructura del proyecto
@@ -44,34 +46,39 @@ DetectionHuman/
 |-- models/
 |-- scripts/
 |   |-- bootstrap.ps1
-|   `-- run_local.ps1
+|   |-- prepare_model.ps1
+|   |-- run_local.ps1
+|   `-- validate_camera.ps1
 |-- src/
 |   `-- human_detection/
 |       |-- __init__.py
 |       |-- __main__.py
 |       |-- camera.py
+|       |-- cli.py
 |       |-- config.py
 |       |-- detector.py
 |       |-- main.py
+|       |-- model_manager.py
 |       |-- overlay.py
 |       `-- presence.py
 `-- tests/
+    |-- test_config.py
+    |-- test_model_manager.py
     `-- test_presence.py
 ```
 
-## Flujo funcional pensado
+## Flujo funcional
 
 1. OpenCV abre la camara y lee frames.
-2. Cada cierto numero de frames se ejecuta YOLO.
-3. Se filtra solo la clase `person`.
-4. Si hay al menos una deteccion con confianza suficiente:
+2. Ultralytics prepara el modelo YOLO y lo deja persistido en `.\models`.
+3. Cada cierto numero de frames se ejecuta YOLO.
+4. Se filtra solo la clase `person`.
+5. Si hay al menos una deteccion valida:
    `estado = SALA OCUPADA`
-5. Si deja de detectar durante un tiempo configurable:
+6. Si deja de detectar durante un tiempo configurable:
    `estado = SALA VACIA`
 
-## Preparacion local
-
-El repositorio queda preparado para trabajar con `.venv`.
+## Preparacion local en Windows
 
 ### 1. Instalar dependencias
 
@@ -79,25 +86,39 @@ El repositorio queda preparado para trabajar con `.venv`.
 .\scripts\bootstrap.ps1 -Dev
 ```
 
-### 2. Crear configuracion local
-
-Si no existe `.env`, puedes copiar el ejemplo:
+### 2. Descargar y dejar listo el modelo YOLO
 
 ```powershell
-Copy-Item .env.example .env
+.\scripts\prepare_model.ps1
 ```
 
-### 3. Ejecutar localmente
+Esto descarga el modelo indicado en `YOLO_MODEL` y lo deja persistido en `.\models`.
+
+### 3. Validar la camara
+
+```powershell
+.\scripts\validate_camera.ps1
+```
+
+### 4. Ejecutar localmente
 
 ```powershell
 .\scripts\run_local.ps1
 ```
 
-Tambien puedes ejecutar a mano:
+Si quieres omitir la preparacion del modelo porque ya existe localmente:
+
+```powershell
+.\scripts\run_local.ps1 -SkipModelPreparation
+```
+
+Tambien puedes ejecutar a mano desde `.venv`:
 
 ```powershell
 $env:PYTHONPATH = ".\src"
-.\.venv\Scripts\python.exe -m human_detection
+.\.venv\Scripts\python.exe -m human_detection prepare-model
+.\.venv\Scripts\python.exe -m human_detection validate-camera
+.\.venv\Scripts\python.exe -m human_detection run
 ```
 
 ## Variables de entorno principales
@@ -109,22 +130,65 @@ $env:PYTHONPATH = ".\src"
 - `PRESENCE_CONFIRM_FRAMES`: ciclos positivos necesarios para confirmar presencia
 - `ABSENCE_CONFIRM_SECONDS`: segundos sin persona para confirmar ausencia
 - `YOLO_MODEL`: modelo YOLO a usar, por ejemplo `yolov8n.pt`
+- `MODEL_DIR`: carpeta donde se guarda el modelo descargado por Ultralytics
 - `SHOW_WINDOW`: mostrar ventana en vivo
 - `SAVE_SNAPSHOTS`: guardar imagen cuando se confirma ocupacion
+- `SNAPSHOT_DIR`: carpeta para capturas
+- `LOG_DIR`: carpeta para logs de ejecucion
+
+## Descarga del modelo
+
+La descarga del modelo la hace **Ultralytics**, no OpenCV.
+
+- Si `YOLO_MODEL` es un nombre simple como `yolov8n.pt`, el proyecto lo descarga automaticamente a `MODEL_DIR`.
+- Si `YOLO_MODEL` es una ruta explicita como `models\custom.pt`, el archivo debe existir y no se descarga.
+- Una vez descargado, el proyecto reutiliza el mismo archivo local sin depender de una cache global oculta.
+
+## Runtime operativo
+
+El flujo recomendado para validar todo en Windows es:
+
+1. `.\scripts\bootstrap.ps1 -Dev`
+2. `.\scripts\prepare_model.ps1`
+3. `.\scripts\validate_camera.ps1`
+4. `.\scripts\run_local.ps1`
+
+Durante la ejecucion:
+
+- `q` o `Esc` cierran la ventana
+- el estado cambia entre `SALA OCUPADA` y `SALA VACIA`
+- los logs se escriben en `data\logs\human_detection.log`
+- si `SAVE_SNAPSHOTS=true`, se guardan capturas en `data\snapshots`
+
+## Troubleshooting Windows
+
+### La camara no abre
+
+- cierra Teams, Zoom, navegador u otra app que pueda estar usando la webcam
+- prueba cambiar `CAMERA_INDEX` en `.env` a `1` o `2`
+- ejecuta `.\scripts\validate_camera.ps1` para confirmar el acceso antes de correr el detector
+
+### El modelo no descarga
+
+- verifica conexion a internet en la primera ejecucion
+- vuelve a correr `.\scripts\prepare_model.ps1`
+- si defines una ruta explicita en `YOLO_MODEL`, asegurate de que el archivo exista
+
+### La deteccion va lenta
+
+- usa `yolov8n.pt`
+- baja `FRAME_WIDTH` y `FRAME_HEIGHT`
+- aumenta `DETECTION_EVERY_N_FRAMES`
+
+### La deteccion parpadea
+
+- sube `PRESENCE_CONFIRM_FRAMES`
+- aumenta `ABSENCE_CONFIRM_SECONDS`
+- ajusta `PERSON_CONFIDENCE`
 
 ## Docker
 
-Hay soporte base con `Dockerfile` y `docker-compose.yml`.
-
-```powershell
-docker compose up --build
-```
-
-Importante:
-
-- El acceso a webcam desde Docker suele ser directo en Linux.
-- En Windows, lo mas practico para una camara local suele ser correr la app en el host y usar Docker como entorno de apoyo.
-- El compose incluye un perfil `linux-camera` para mapear `/dev/video0` cuando corresponda.
+`Dockerfile` y `docker-compose.yml` se conservan en el repo, pero **no forman parte del runtime validado del v1 para webcam local en Windows**.
 
 ## Siguientes pasos recomendados
 

@@ -49,16 +49,23 @@ class Settings:
     presence_confirm_frames: int
     absence_confirm_seconds: float
     yolo_model: str
+    model_dir: Path
     show_window: bool
     save_snapshots: bool
     snapshot_dir: Path
+    log_dir: Path
     log_level: str
     window_title: str = "Detection Human"
 
 
 def load_settings() -> Settings:
+    model_dir = _resolve_project_path(os.getenv("MODEL_DIR", "models"))
     snapshot_dir = _resolve_project_path(os.getenv("SNAPSHOT_DIR", "data/snapshots"))
+    log_dir = _resolve_project_path(os.getenv("LOG_DIR", "data/logs"))
+
+    model_dir.mkdir(parents=True, exist_ok=True)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
 
     return Settings(
         project_root=PROJECT_ROOT,
@@ -70,8 +77,10 @@ def load_settings() -> Settings:
         presence_confirm_frames=max(1, _get_int("PRESENCE_CONFIRM_FRAMES", 3)),
         absence_confirm_seconds=max(0.0, _get_float("ABSENCE_CONFIRM_SECONDS", 2.5)),
         yolo_model=os.getenv("YOLO_MODEL", "yolov8n.pt"),
+        model_dir=model_dir,
         show_window=_get_bool("SHOW_WINDOW", True),
         save_snapshots=_get_bool("SAVE_SNAPSHOTS", False),
         snapshot_dir=snapshot_dir,
+        log_dir=log_dir,
         log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
     )

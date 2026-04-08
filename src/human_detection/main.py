@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import time
 
 import cv2
@@ -8,17 +9,24 @@ import cv2
 from .camera import CameraStream
 from .config import Settings, load_settings
 from .detector import Detection, PersonDetector
+from .model_manager import ensure_model_available
 from .overlay import draw_overlay
 from .presence import PresenceSnapshot, PresenceTracker
 
 LOGGER = logging.getLogger("human_detection")
 
 
-def configure_logging(level_name: str) -> None:
+def configure_logging(level_name: str, log_dir: Path) -> None:
     level = getattr(logging, level_name.upper(), logging.INFO)
+    log_path = log_dir / "human_detection.log"
     logging.basicConfig(
         level=level,
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(log_path, encoding="utf-8"),
+        ],
+        force=True,
     )
 
 
@@ -30,18 +38,15 @@ def save_snapshot(settings: Settings, frame_index: int, frame) -> None:
 
 def run() -> int:
     settings = load_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, settings.log_dir)
 
     LOGGER.info(
-        "Starting human detection with model=%s, camera_index=%s",
+        "Starting human detection on Windows with model=%s, camera_index=%s",
         settings.yolo_model,
         settings.camera_index,
     )
+    LOGGER.info("Runtime folders: models=%s snapshots=%s logs=%s", settings.model_dir, settings.snapshot_dir, settings.log_dir)
 
-    detector = PersonDetector(
-        model_name=settings.yolo_model,
-        confidence_threshold=settings.person_confidence,
-    )
     camera = CameraStream(
         camera_index=settings.camera_index,
         width=settings.frame_width,
@@ -56,9 +61,31 @@ def run() -> int:
     presence_snapshot: PresenceSnapshot = presence_tracker.snapshot(now=time.monotonic())
     frame_index = 0
 
-    camera.open()
-
     try:
+        camera.open()
+        LOGGER.info(
+            "Camera opened successfully. backend=%s requested=%sx%s actual=%sx%s",
+            camera.backend_name or "unknown",
+            settings.frame_width,
+            settings.frame_height,
+            camera.actual_width,
+            camera.actual_height,
+        )
+
+        model_path = ensure_model_available(
+            model_reference=settings.yolo_model,
+            model_dir=settings.model_dir,
+            project_root=settings.project_root,
+        )
+        detector = PersonDetector(
+            model_name=str(model_path),
+            confidence_threshold=settings.person_confidence,
+        )
+        LOGGER.info("Loaded YOLO model from %s", model_path)
+
+        if settings.show_window:
+            LOGGER.info("Press 'q' or 'Esc' to exit the live window.")
+
         while True:
             frame = camera.read()
             frame_index += 1
