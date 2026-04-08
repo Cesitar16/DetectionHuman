@@ -1,0 +1,33 @@
+services:
+  app:
+    build:
+      context: .
+    container_name: detection-human-app
+    working_dir: /app
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: /app/src
+    volumes:
+      - .:/app
+    stdin_open: true
+    tty: true
+    command: python -m human_detection
+
+  app-camera-linux:
+    profiles: ["linux-camera"]
+    build:
+      context: .
+    container_name: detection-human-camera-linux
+    working_dir: /app
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: /app/src
+    volumes:
+      - .:/app
+    devices:
+      - /dev/video0:/dev/video0
+    stdin_open: true
+    tty: true
+    command: python -m human_detection
